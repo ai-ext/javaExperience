@@ -290,7 +290,9 @@ const progressKey='java-beginner.standalone.progress.v2';
 const content=document.getElementById('content');
 let completed=readCourseProgress(localStorage,course);
 let current=null, selectedApi=null, selectedCase=null, target='http://127.0.0.1:8080';
-const projectTargets=(()=>{const defaults={board:'http://127.0.0.1:8080',community:'http://127.0.0.1:8080','project-v1':'http://127.0.0.1:8080',practice:'http://127.0.0.1:8080'};try{const saved=JSON.parse(localStorage.getItem('javaexperience.service.api-targets.v1')||'{}');for(const key of Object.keys(defaults))if(typeof saved?.[key]==='string')defaults[key]=saved[key];}catch{}return defaults;})();
+// 학습자가 직접 저장한 프로젝트 주소. 저장하지 않은 프로젝트는 실행기가 알려 준 API 대상 주소를 기본값으로 쓴다.
+const savedProjectTargets=new Set();
+const projectTargets=(()=>{const defaults={board:'http://127.0.0.1:8080',community:'http://127.0.0.1:8080','project-v1':'http://127.0.0.1:8080',practice:'http://127.0.0.1:8080'};try{const saved=JSON.parse(localStorage.getItem('javaexperience.service.api-targets.v1')||'{}');for(const key of Object.keys(defaults))if(typeof saved?.[key]==='string'){defaults[key]=saved[key];savedProjectTargets.add(key);}}catch{}return defaults;})();
 let vars={}, csrf='', bearer='', generation=0, pending=null, blobUrl=null;
 let runnerReady=false, toastTimer;
 const $=id=>document.getElementById(id);
@@ -388,9 +390,10 @@ async function mountApi(){
     if(!data.target) throw new Error('Missing API target');
     if(pageGeneration!==generation) return;
     target=data.target;
+    for(const key of Object.keys(projectTargets))if(!savedProjectTargets.has(key))projectTargets[key]=data.target;
     if(current.m.source==='service'){
       const selector=$('project-target'),input=$('project-target-url');
-      if(selector&&input){selector.value=current.d.project;input.value=projectTargets[current.d.project]||'http://127.0.0.1:8080';target=input.value;selector.addEventListener('change',()=>{input.value=projectTargets[selector.value]||'http://127.0.0.1:8080';target=input.value;$('api-target').textContent=target;clearResponse('프로젝트 서버 주소를 바꿨습니다.');});input.addEventListener('input',()=>{target=input.value.trim();projectTargets[selector.value]=target;$('api-target').textContent=target;try{localStorage.setItem('javaexperience.service.api-targets.v1',JSON.stringify(projectTargets));}catch{}clearResponse('프로젝트 서버 주소를 바꿨습니다.');});}
+      if(selector&&input){selector.value=current.d.project;input.value=projectTargets[current.d.project]||'http://127.0.0.1:8080';target=input.value;selector.addEventListener('change',()=>{input.value=projectTargets[selector.value]||'http://127.0.0.1:8080';target=input.value;$('api-target').textContent=target;clearResponse('프로젝트 서버 주소를 바꿨습니다.');});input.addEventListener('input',()=>{target=input.value.trim();projectTargets[selector.value]=target;savedProjectTargets.add(selector.value);$('api-target').textContent=target;try{localStorage.setItem('javaexperience.service.api-targets.v1',JSON.stringify(Object.fromEntries([...savedProjectTargets].map(key=>[key,projectTargets[key]]))));}catch{}clearResponse('프로젝트 서버 주소를 바꿨습니다.');});}
     }
     runnerReady=true;$('api-target').textContent=target;
     $('connection-label').textContent='전용 실행기 연결됨';$('send-request').disabled=false;
