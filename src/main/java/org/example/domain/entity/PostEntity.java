@@ -65,6 +65,10 @@ public class PostEntity {
         return this.visibility;
     }
 
+    public void toggleHeart(){
+        this.heart = !this.heart;
+    }
+
     public boolean getLike(){
         return this.heart;
     }
