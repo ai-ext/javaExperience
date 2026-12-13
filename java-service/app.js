@@ -7,7 +7,51 @@ const progressKey='java-beginner.standalone.progress.v2';
 const content=document.getElementById('content');
 let completed=readCourseProgress(localStorage,course);
 let current=null, selectedApi=null, selectedCase=null, target='http://127.0.0.1:8080';
-const projectTargets=(()=>{const defaults={board:'http://127.0.0.1:8080',community:'http://127.0.0.1:8080','project-v1':'http://127.0.0.1:8080',practice:'http://127.0.0.1:8080'};try{const saved=JSON.parse(localStorage.getItem('javaexperience.service.api-targets.v1')||'{}');for(const key of Object.keys(defaults))if(typeof saved?.[key]==='string')defaults[key]=saved[key];}catch{}return defaults;})();
+// v1은 자동 저장한 기본값과 직접 지정한 값을 구분할 수 없어 읽기 전용으로 보존한다.
+const legacyProjectTargets=readProjectTargets('javaexperience.service.api-targets.v1');
+// null은 학습자가 해당 프로젝트를 실행기 기본 주소로 복원했다는 뜻이다.
+const savedProjectTargets=readProjectTargets('javaexperience.service.api-targets.v2');
+let runnerTarget=target, targetEditing=false;
+function readProjectTargets(key){
+  try{
+    const saved=JSON.parse(localStorage.getItem(key)||'{}');
+    return Object.fromEntries(['board','community','project-v1','practice'].filter(project=>saved?.[project]===null||typeof saved?.[project]==='string'&&saved[project].trim()).map(project=>[project,saved[project]]));
+  }catch{return {};}
+}
+function projectTarget(project){
+  if(Object.hasOwn(savedProjectTargets,project))return savedProjectTargets[project]||runnerTarget;
+  return legacyProjectTargets[project]||runnerTarget;
+}
+function showProjectTarget(){
+  const selector=$('project-target'),input=$('project-target-url');
+  if(!selector||!input)return;
+  const project=selector.value,legacy=!Object.hasOwn(savedProjectTargets,project)&&legacyProjectTargets[project];
+  input.value=projectTarget(project);target=input.value;targetEditing=false;
+  $('api-target').textContent=target;$('send-request').disabled=!runnerReady;
+  $('project-target-status').textContent=legacy==='http://127.0.0.1:8080'
+    ?`이전 버전 저장 주소를 유지합니다. 직접 지정한 값과 자동 저장된 기본값(8080)은 구분할 수 없습니다. 실행기 기본 주소 ${runnerTarget}를 쓰려면 ‘실행기 기본 주소로 복원’을 누르세요.`
+    :`${legacy?'이전 버전 저장 주소를 유지합니다. ':''}적용된 주소: ${target} · 실행기 기본 주소: ${runnerTarget}`;
+}
+function applyProjectTarget(restore=false){
+  const project=$('project-target').value,raw=restore?'':$('project-target-url').value.trim();
+  let address=null;
+  if(raw){
+    try{
+      const url=new URL(raw);
+      if(!['http:','https:'].includes(url.protocol)||!['localhost','127.0.0.1','[::1]'].includes(url.hostname)||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw new Error();
+      address=url.origin;
+    }catch{
+      targetEditing=true;$('send-request').disabled=true;
+      $('project-target-status').textContent='로컬 서버의 origin 주소를 입력한 뒤 적용하세요. 예: http://127.0.0.1:8080';return;
+    }
+  }
+  savedProjectTargets[project]=address;
+  let stored=true;
+  try{localStorage.setItem('javaexperience.service.api-targets.v2',JSON.stringify(savedProjectTargets));}catch{stored=false;}
+  showProjectTarget();
+  if(!stored)$('project-target-status').textContent+=' · 주소를 저장하지 못했습니다. 현재 창에서만 유지합니다.';
+  clearResponse(address?'프로젝트 서버 주소를 적용했습니다. 아직 요청을 보내지 않았습니다.':'선택한 프로젝트를 실행기 기본 주소로 복원했습니다. 아직 요청을 보내지 않았습니다.');
+}
 let vars={}, csrf='', bearer='', generation=0, pending=null, blobUrl=null;
 let runnerReady=false, toastTimer;
 const $=id=>document.getElementById(id);
@@ -104,12 +148,22 @@ async function mountApi(){
     const data=await config.json();
     if(!data.target) throw new Error('Missing API target');
     if(pageGeneration!==generation) return;
-    target=data.target;
+    runnerTarget=data.target;target=data.target;runnerReady=true;
     if(current.m.source==='service'){
       const selector=$('project-target'),input=$('project-target-url');
-      if(selector&&input){selector.value=current.d.project;input.value=projectTargets[current.d.project]||'http://127.0.0.1:8080';target=input.value;selector.addEventListener('change',()=>{input.value=projectTargets[selector.value]||'http://127.0.0.1:8080';target=input.value;$('api-target').textContent=target;clearResponse('프로젝트 서버 주소를 바꿨습니다.');});input.addEventListener('input',()=>{target=input.value.trim();projectTargets[selector.value]=target;$('api-target').textContent=target;try{localStorage.setItem('javaexperience.service.api-targets.v1',JSON.stringify(projectTargets));}catch{}clearResponse('프로젝트 서버 주소를 바꿨습니다.');});}
+      if(selector&&input){
+        selector.value=current.d.project;showProjectTarget();
+        selector.addEventListener('change',()=>{showProjectTarget();clearResponse('프로젝트를 바꿨습니다. 미적용 주소는 버리고 표시된 주소를 사용합니다.');});
+        input.addEventListener('input',()=>{
+          targetEditing=true;$('send-request').disabled=true;
+          $('project-target-status').textContent='주소 편집 중에는 요청을 보낼 수 없습니다. ‘주소 적용’을 누르세요. 빈 입력을 적용하면 실행기 기본 주소로 복원합니다.';
+          clearResponse('주소를 아직 적용하지 않았습니다. 요청은 차단되어 있습니다.');
+        });
+        $('project-target-apply').addEventListener('click',()=>applyProjectTarget());
+        $('project-target-reset').addEventListener('click',()=>applyProjectTarget(true));
+      }
     }
-    runnerReady=true;$('api-target').textContent=target;
+    $('api-target').textContent=target;
     $('connection-label').textContent='전용 실행기 연결됨';$('send-request').disabled=false;
   }catch{
     if(pageGeneration!==generation) return;
@@ -119,9 +173,9 @@ async function mountApi(){
 function selectApi(){
   selectedApi=byId.get($('api-select').value);
   if(selectedApi.module.source==='service'&&$('project-target')){
-    const selector=$('project-target'),input=$('project-target-url');
+    const selector=$('project-target');
     if([...selector.options].some(option=>option.value===selectedApi.project))selector.value=selectedApi.project;
-    if(projectTargets[selectedApi.project]){input.value=projectTargets[selectedApi.project];target=input.value;$('api-target').textContent=target;}
+    showProjectTarget();
   }
   $('case-select').innerHTML=selectedApi.cases.map((c,i)=>`<option value="${i}">${esc(c.label)} · ${(c.expectedStatuses||[c.expect]).filter(Boolean).join(' / ')||'상태 미등록'}</option>`).join('');
   fillCase();
@@ -173,7 +227,7 @@ function clearResponse(message='직접 보낼 때만 실행됩니다. 삭제·�
   $('send-message').textContent=message;$('send-message').className='send-message';
 }
 async function sendRequest(){
-  if(!runnerReady || pending) return;
+  if(!runnerReady || pending || selectedApi.module.source==='service'&&targetEditing) return;
   const pathVars=Object.fromEntries([...document.querySelectorAll('[data-path-var]')].map(input=>[input.dataset.pathVar,input.value]));
   let request;
   try {
