@@ -1,8 +1,10 @@
 # API 실서버 실행 검증
 
-확인일: 2026-12-01  
-브랜치: test/service-api-live-check  
-기준: HEAD = origin/main = cf6744b3c68241f76930567c1e779e7d5a8ead28
+확인일: 2026-12-01
+
+브랜치: test/service-api-live-check
+
+실행 검증을 시작한 기준: 당시 HEAD = origin/main = cf6744b3c68241f76930567c1e779e7d5a8ead28
 
 ## 실행 환경
 
